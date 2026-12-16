@@ -4,9 +4,13 @@ from itertools import islice
 
 
 def solve(data):
+    import gc
+    gc.disable()
+    gc.freeze()
     it = map(int, data.split())
+    nxt = next
     try:
-        t = next(it)
+        t = nxt(it)
     except StopIteration:
         return ""
     inf = 1 << 62
@@ -16,23 +20,21 @@ def solve(data):
     pop = None
     heapify = None
     for _ in range(t):
-        n = next(it)
-        m = next(it)
-        s = next(it)
-        hubs = [next(it) for _ in range(s)]
+        n = nxt(it)
+        m = nxt(it)
+        s = nxt(it)
+        hubs = list(islice(it, s))
         if m == 0:
             add(f"{len(set(hubs))} 0")
             continue
-        if s == n:
-            sl = islice(it, 3 * m)
-            for _u, _v, _w in zip(sl, sl, sl):
+        if s == n and len(set(hubs)) == n:
+            for _u, _v, _w in islice(zip(it, it, it), m):
                 pass
             add(f"{n} 0")
             continue
-        if n <= 160 and m > 2 * n * n:
+        if 10 * m > 7 * n * n:
             mat = [[inf] * n for _ in range(n)]
-            sl = islice(it, 3 * m)
-            for u, v, w in zip(sl, sl, sl):
+            for u, v, w in islice(zip(it, it, it), m):
                 row = mat[u]
                 if w < row[v]:
                     row[v] = w
@@ -61,13 +63,18 @@ def solve(data):
             add(f"{count} {total}")
             continue
         adj = [[] for _ in range(n)]
-        appends = [a.append for a in adj]
         maxw = 0
-        sl = islice(it, 3 * m)
-        for u, v, w in zip(sl, sl, sl):
-            appends[u](v << 20 | w)
-            if w > maxw:
-                maxw = w
+        small_n = n <= 1024
+        if small_n:
+            for u, v, w in islice(zip(it, it, it), m):
+                adj[u].append(v << 20 | w)
+                if w > maxw:
+                    maxw = w
+        else:
+            for u, v, w in islice(zip(it, it, it), m):
+                adj[u].append(w << 13 | v)
+                if w > maxw:
+                    maxw = w
         if maxw == 0:
             seen = bytearray(n)
             stack = []
@@ -80,7 +87,7 @@ def solve(data):
                 u = stack.pop()
                 count += 1
                 for x in adj[u]:
-                    v = x >> 20
+                    v = x >> 20 if small_n else x & 8191
                     if not seen[v]:
                         seen[v] = 1
                         stack.append(v)
@@ -88,47 +95,57 @@ def solve(data):
             continue
         dist = [inf] * n
         if push is None:
-            from heapq import heappush as push
-            from heapq import heappop as pop
-            from heapq import heapify
+            from _heapq import heappush as push
+            from _heapq import heappop as pop
+            from _heapq import heapify
         count = 0
         total = 0
         dist_l = dist
         adj_l = adj
         push_l = push
         pop_l = pop
-        if maxw <= 128:
-            buckets = {0: []}
+        if maxw <= 1024:
+            mask = (1 << maxw.bit_length()) - 1
+            buckets = [[] for _ in range(mask + 1)]
             b0 = buckets[0]
             for h in hubs:
                 if dist_l[h]:
                     dist_l[h] = 0
                     b0.append(h)
             dheap = [0]
-            get = buckets.get
             while dheap:
                 d = pop_l(dheap)
-                bucket = get(d)
-                if bucket is None:
+                bucket = buckets[d & mask]
+                if not bucket:
                     continue
-                while bucket:
-                    u = bucket.pop()
+                for u in bucket:
                     if dist_l[u] != d:
                         continue
                     count += 1
                     total += d
-                    for x in adj_l[u]:
-                        v = x >> 20
-                        nd = d + (x & 1048575)
-                        if nd < dist_l[v]:
-                            dist_l[v] = nd
-                            b = get(nd)
-                            if b is None:
-                                buckets[nd] = [v]
-                                push_l(dheap, nd)
-                            else:
-                                b.append(v)
-                del buckets[d]
+                    if small_n:
+                        for x in adj_l[u]:
+                            v = x >> 20
+                            nd = d + (x & 1048575)
+                            if nd < dist_l[v]:
+                                dist_l[v] = nd
+                                nb = buckets[nd & mask]
+                                if not nb:
+                                    push_l(dheap, nd)
+                                nb.append(v)
+                    else:
+                        for x in adj_l[u]:
+                            v = x & 8191
+                            nd = d + (x >> 13)
+                            if nd < dist_l[v]:
+                                dist_l[v] = nd
+                                nb = buckets[nd & mask]
+                                if not nb:
+                                    push_l(dheap, nd)
+                                nb.append(v)
+                bucket.clear()
+                if count == n:
+                    break
         else:
             heap = []
             happ = heap.append
@@ -145,12 +162,22 @@ def solve(data):
                     continue
                 count += 1
                 total += d
-                for x in adj_l[u]:
-                    v = x >> 20
-                    nd = d + (x & 1048575)
-                    if nd < dist_l[v]:
-                        dist_l[v] = nd
-                        push_l(heap, nd << 13 | v)
+                if count == n:
+                    break
+                if small_n:
+                    for x in adj_l[u]:
+                        v = x >> 20
+                        nd = d + (x & 1048575)
+                        if nd < dist_l[v]:
+                            dist_l[v] = nd
+                            push_l(heap, nd << 13 | v)
+                else:
+                    for x in adj_l[u]:
+                        v = x & 8191
+                        nd = d + (x >> 13)
+                        if nd < dist_l[v]:
+                            dist_l[v] = nd
+                            push_l(heap, nd << 13 | v)
         add(f"{count} {total}")
     if not out:
         return ""

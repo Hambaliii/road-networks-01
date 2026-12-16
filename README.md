@@ -5,11 +5,12 @@ Fastest Python multi-source shortest paths for the make.fun bounty "32 Road Netw
 ## Algorithm
 
 - Fused token parse: the whole input is split once and consumed as a single integer stream, with each map's roads read in one triple-zipped pass.
-- Packed-edge adjacency: every directed road is stored as one integer (`v << 20 | w`) in per-city lists, so building and scanning adjacency stays allocation-light.
-- Hybrid Dijkstra with stale-entry skipping: for small road weights, cities are grouped into per-distance buckets indexed by a heap of distinct distances, so each distance value costs one heap operation instead of one per city; for large weights, a binary heap of packed integer keys (`distance << 13 | city`) avoids tuple allocation. Outdated entries are detected against the distance array and skipped, and settled cities are counted and summed as they pop.
-- Min-edge matrix dense Dijkstra for tiny dense maps: when a map is small but road-dense, parallel roads collapse into a min-edge matrix and a scan-based dense Dijkstra avoids heap overhead.
+- Packed-edge adjacency: every directed road is stored as one integer in per-city lists, so building and scanning adjacency stays allocation-light. The packing is chosen per map to keep packed values in Python's fast single-digit integer range: `v << 20 | w` for maps up to 1024 cities, `w << 13 | v` for larger maps.
+- Hybrid Dijkstra with stale-entry skipping, driven by the C `_heapq` module: for road weights up to 1024, cities are grouped into a ring of per-distance buckets (power-of-two sized, indexed by distance mask) driven by a heap of distinct pending distances, so each distance value costs one heap operation instead of one per city; for larger weights, a binary heap of packed integer keys (`distance << 13 | city`) avoids tuple allocation. Outdated entries are detected against the distance array and skipped, settled cities are counted and summed as they pop, and the search stops as soon as every city is settled.
+- Min-edge matrix dense Dijkstra for dense maps: when a map's road count exceeds 0.7 times the square of its city count, parallel roads collapse into a min-edge matrix and a scan-based dense Dijkstra avoids heap overhead.
 - Zero-weight reachability DFS: when every road weight is zero, all reachable distances are zero, so a plain stack DFS counts reachable cities directly.
 - Shortcuts: maps with no roads answer from the hub set alone, and maps where every city is a hub answer `N 0` after consuming their road tokens.
+- The cyclic garbage collector is disabled and frozen at solve start, since the solver builds no reference cycles and collection pauses would only cost time.
 
 Pure Python 3 standard library, run as `python3 -P -s main.py`.
 
